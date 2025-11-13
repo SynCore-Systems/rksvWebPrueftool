@@ -27,7 +27,7 @@ Anschließend nochmal:
 ./setup.sh
 ```
 
-Anschließend sollte das Webinterface über http://[IP-Adresse]:8080 erreichbar sein
+Nun sollte das Webinterface über http://[IP-Adresse]:8080 erreichbar sein
 
 
 
