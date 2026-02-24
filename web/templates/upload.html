@@ -74,10 +74,10 @@
         <p class="subtitle">Web Interface</p>
 
         <div class="tabs">
-            <button class="tab active" onclick="switchTab('dep')">DEP-Export</button>
-            <button class="tab" onclick="switchTab('receipts')">QR-Code</button>
-            <button class="tab" onclick="switchTab('history')">Verlauf</button>
-	    <button class="tab" onclick="switchTab('about')">Über</button>
+            <button class="tab active" onclick="switchTab('dep', this)">DEP-Export</button>
+            <button class="tab" onclick="switchTab('receipts', this)">QR-Code</button>
+            <button class="tab" onclick="switchTab('history', this)">Verlauf</button>
+            <button class="tab" onclick="switchTab('about', this)">Über</button>
         </div>
 
         <div id="dep-tab" class="tab-content active">
@@ -327,12 +327,12 @@
         const linesPerPage = 1000;
         let downloadingZips = new Set();
 
-        function switchTab(tab) {
+        function switchTab(tab, el) {
             document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
             document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
-            event.target.classList.add('active');
+            el.classList.add('active');
             document.getElementById(tab + '-tab').classList.add('active');
-            
+
             if (tab === 'history') {
                 loadHistory();
             }
@@ -471,33 +471,20 @@
             div.innerHTML = html;
         }
 
-        async function downloadZip(jobId) {
+        function downloadZip(jobId, iconId) {
             if (downloadingZips.has(jobId)) return;
-            
+
             downloadingZips.add(jobId);
-            const iconEl = document.getElementById('zip-icon-' + jobId);
+            const iconEl = document.getElementById(iconId || 'zip-icon-' + jobId);
             if (iconEl) {
-                iconEl.innerHTML = '<span class="spinner-small" style="animation: spin 2s linear infinite;"></span>';
+                iconEl.innerHTML = '<span class="spinner-small"></span>';
             }
-            
-            try {
-                setTimeout(() => {
-                    window.location.href = '/api/download/' + jobId;
-                }, 100);
-                
-                setTimeout(() => {
-                    downloadingZips.delete(jobId);
-                    if (iconEl) {
-                        iconEl.innerHTML = '📦';
-                    }
-                }, 5000);
-            } catch (err) {
+
+            setTimeout(() => { window.location.href = '/api/download/' + jobId; }, 100);
+            setTimeout(() => {
                 downloadingZips.delete(jobId);
-                if (iconEl) {
-                    iconEl.innerHTML = '📦';
-                }
-                alert('Fehler: ' + err.message);
-            }
+                if (iconEl) iconEl.innerHTML = '📦';
+            }, 5000);
         }
 
         async function loadNextPage() {
@@ -541,34 +528,34 @@
             try {
                 const res = await fetch('/api/jobs');
                 const data = await res.json();
-                
+
                 const list = document.getElementById('history-list');
                 list.innerHTML = '';
-                
+
                 if (data.jobs.length === 0) {
                     list.innerHTML = '<li style="padding: 15px; text-align: center; color: #999;">Keine Einträge</li>';
                     return;
                 }
-                
+
                 data.jobs.forEach(job => {
-                    const date = new Date(job.timestamp);
-                    const dateStr = date.toLocaleString('de-DE');
-                    const fileName = job.type === 'dep' ? (job.depFile || job.qrFile) : job.qrFile;
+                    const dateStr = new Date(job.timestamp).toLocaleString('de-DE');
+                    const fileName = escapeHtml(job.inputFile || job.depFile || job.qrFile || '');
                     const statusStr = job.exitCode === 0 ? '✓ Abgeschlossen' : '✗ Fehler';
-                    
+                    const safeId = escapeHtml(job.jobId);
+
                     const li = document.createElement('li');
                     li.className = 'history-item';
                     li.innerHTML = `
                         <div class="history-item-meta">
-                            <strong>${dateStr}</strong> | ${job.type.toUpperCase()} | ${statusStr} | ${job.lines} Zeilen
+                            <strong>${escapeHtml(dateStr)}</strong> | ${escapeHtml(job.type.toUpperCase())} | ${statusStr} | ${job.lines} Zeilen
                         </div>
                         <div style="font-size: 13px; color: #666; margin-bottom: 8px;">
                             ${fileName}
                         </div>
                         <div class="history-item-actions">
-                            <a href="/api/log/${job.jobId}" class="btn log-btn" style="padding: 6px 12px; font-size: 12px;">📄 Log</a>
-                            <button class="btn download-btn" onclick="downloadZipFromHistory('${job.jobId}')" style="padding: 6px 12px; font-size: 12px;">
-                                <span id="zip-icon-hist-${job.jobId}">📦</span> ZIP
+                            <a href="/api/log/${safeId}" class="btn log-btn" style="padding: 6px 12px; font-size: 12px;">📄 Log</a>
+                            <button class="btn download-btn" onclick="downloadZip('${safeId}', 'zip-icon-hist-${safeId}')" style="padding: 6px 12px; font-size: 12px;">
+                                <span id="zip-icon-hist-${safeId}">📦</span> ZIP
                             </button>
                         </div>
                     `;
@@ -576,35 +563,6 @@
                 });
             } catch (err) {
                 alert('Fehler beim Laden: ' + err.message);
-            }
-        }
-
-        async function downloadZipFromHistory(jobId) {
-            if (downloadingZips.has(jobId)) return;
-            
-            downloadingZips.add(jobId);
-            const iconEl = document.getElementById('zip-icon-hist-' + jobId);
-            if (iconEl) {
-                iconEl.innerHTML = '<span class="spinner-small" style="animation: spin 2s linear infinite;"></span>';
-            }
-            
-            try {
-                setTimeout(() => {
-                    window.location.href = '/api/download/' + jobId;
-                }, 100);
-                
-                setTimeout(() => {
-                    downloadingZips.delete(jobId);
-                    if (iconEl) {
-                        iconEl.innerHTML = '📦';
-                    }
-                }, 5000);
-            } catch (err) {
-                downloadingZips.delete(jobId);
-                if (iconEl) {
-                    iconEl.innerHTML = '📦';
-                }
-                alert('Fehler: ' + err.message);
             }
         }
 

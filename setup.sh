@@ -44,7 +44,7 @@ fi
 echo -e "${G}✓${NC}"
 echo ""
 
-echo "[] checking verification files"
+echo "[4/7] Checking verification files..."
 FILES=(
     "tools/regkassen-verification-depformat-1.1.1.jar"
     "tools/regkassen-verification-receipts-1.1.1.jar"
@@ -116,13 +116,12 @@ fi
 echo -e "${G}✓${NC}"
 echo ""
 
-echo "[6/7] Building..."
+echo "[5/7] Building..."
 docker compose up -d --build 2>&1 | grep -v "WARNING"
 echo -e "${G}✓${NC}"
 echo ""
 
-echo "[] Waiting..."
-echo "10 seconds"
+echo "[6/7] Waiting 10 seconds..."
 sleep 10
 
 echo "[7/7] Testing..."
