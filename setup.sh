@@ -12,12 +12,11 @@ NC='\033[0m'
 
 echo "[1/7] Cleaning..."
 docker compose down 2>/dev/null || true
-docker image rm rksv-web:latest 2>/dev/null || true
 echo -e "${G}✓${NC}"
 echo ""
 
 echo "[2/7] Creating directories..."
-mkdir -p data uploads tools
+mkdir -p data tools
 echo -e "${G}✓${NC}"
 echo ""
 
@@ -128,7 +127,7 @@ echo "[7/7] Testing..."
 docker compose ps
 echo ""
 
-if curl -s http://localhost:8080/health | grep -q "status"; then
+if curl -s http://localhost:2780/health | grep -q "status"; then
     echo -e "${G}✓ Health OK${NC}"
 else
     echo -e "${R}✗ Health failed${NC}"
@@ -140,5 +139,5 @@ echo "======================================================"
 echo -e "${G}✓ SETUP COMPLETE${NC}"
 echo "======================================================"
 echo ""
-echo "Access: http://localhost:8080"
+echo "Access: http://localhost:2780"
 echo ""

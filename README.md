@@ -35,7 +35,7 @@ Beim ersten Lauf lädt das Setup-Skript die offiziellen BMF-Prüftools von den [
 ./setup.sh
 ```
 
-Die Weboberfläche ist dann unter **http://localhost:8080** verfügbar.
+Die Weboberfläche ist dann unter **http://localhost:2780** verfügbar.
 
 ### Architektur
 ```
@@ -115,7 +115,7 @@ On the first run, the setup script downloads the official BMF verification tools
 ./setup.sh
 ```
 
-The web interface will be available at **http://localhost:8080**.
+The web interface will be available at **http://localhost:2780**.
 
 ## Architecture
 ```
