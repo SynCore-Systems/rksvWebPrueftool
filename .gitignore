@@ -1,0 +1,15 @@
+# Runtime data & uploads — contain real RKSV receipts and cryptographic
+# material (AES keys, certificates). Never commit.
+data/
+uploads/
+
+# Vendored BMF validation JARs — downloaded by setup.sh (see README)
+tools/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+
+# Archives / scratch
+*.zip
