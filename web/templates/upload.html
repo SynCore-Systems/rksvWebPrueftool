@@ -33,6 +33,7 @@
         .result.show { display: block; }
         .result.success { background: #d4edda; border: 1px solid #c3e6cb; }
         .result.error { background: #f8d7da; border: 1px solid #f5c6cb; }
+        .result.warn { background: #fff3cd; border: 1px solid #ffeeba; }
         .result h3 { margin-bottom: 15px; }
         .result-stats { margin-bottom: 15px; font-size: 14px; color: #666; }
         .output { background: white; padding: 15px; border-radius: 4px; font-family: monospace; font-size: 12px; max-height: 400px; overflow-y: auto; white-space: pre-wrap; word-wrap: break-word; border: 1px solid #ddd; }
@@ -431,13 +432,25 @@
         function showResult(type, data, ok) {
             const div = document.getElementById(type + '-result');
             div.classList.add('show');
-            div.classList.toggle('success', ok && !data.error);
-            div.classList.toggle('error', !ok || data.error);
-            
-            let html = '<h3>' + (ok && !data.error ? '✓ Abgeschlossen' : '✗ Fehler') + '</h3>';
-            
+
+            // Colour is driven by the real RKSV verdict, not just the exit code.
+            // status: 'error' (tool/HTTP error) | 'pass' | 'fail' | 'unknown'
+            const hasError = !ok || !!data.error;
+            const status = hasError ? 'error' : (data.verdict || 'unknown');
+            const cls = status === 'pass' ? 'success' : (status === 'unknown' ? 'warn' : 'error');
+            div.classList.remove('success', 'error', 'warn');
+            div.classList.add(cls);
+
+            const headers = {
+                pass: '✓ Prüfung bestanden',
+                fail: '✗ Prüfung fehlgeschlagen',
+                error: '✗ Fehler',
+                unknown: '⚠ Abgeschlossen – Ergebnis unklar'
+            };
+            let html = '<h3>' + headers[status] + '</h3>';
+
             if (data.error) {
-                html += '<p>' + data.error + '</p>';
+                html += '<p>' + escapeHtml(data.error) + '</p>';
             } else if (ok) {
                 currentJobId = data.jobId;
                 totalLogLines = data.lines;
@@ -540,11 +553,22 @@
                 data.jobs.forEach(job => {
                     const dateStr = new Date(job.timestamp).toLocaleString('de-DE');
                     const fileName = escapeHtml(job.inputFile || job.depFile || job.qrFile || '');
-                    const statusStr = job.exitCode === 0 ? '✓ Abgeschlossen' : '✗ Fehler';
+                    // Fall back for older jobs saved before 'verdict' existed.
+                    const verdict = job.verdict || (job.exitCode === 0 ? 'unknown' : 'error');
+                    const statusStr = {
+                        pass: '✓ Bestanden',
+                        fail: '✗ Fehlgeschlagen',
+                        error: '✗ Fehler',
+                        unknown: '✓ Abgeschlossen'
+                    }[verdict] || '✓ Abgeschlossen';
+                    const borderColor = {
+                        pass: '#28a745', fail: '#dc3545', error: '#dc3545', unknown: '#ffc107'
+                    }[verdict] || '#ddd';
                     const safeId = escapeHtml(job.jobId);
 
                     const li = document.createElement('li');
                     li.className = 'history-item';
+                    li.style.borderLeft = '4px solid ' + borderColor;
                     li.innerHTML = `
                         <div class="history-item-meta">
                             <strong>${escapeHtml(dateStr)}</strong> | ${escapeHtml(job.type.toUpperCase())} | ${statusStr} | ${job.lines} Zeilen
