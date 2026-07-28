@@ -8,6 +8,7 @@ import logging
 import traceback
 import sys
 import json
+import threading
 from datetime import datetime
 from itertools import islice
 
@@ -25,6 +26,11 @@ app.static_url_path = '/static'
 MAX_UPLOAD_SIZE = int(os.environ.get('MAX_UPLOAD_SIZE', 536870912))
 DATA_FOLDER = '/data'
 TOOLS_FOLDER = '/opt/tools'
+
+# Each verification launches `java -Xmx2g`; bound how many run at once so a
+# burst of requests can't OOM the host. Other endpoints stay responsive because
+# only the subprocess call below is guarded (not the whole request).
+VERIFICATION_SEMAPHORE = threading.Semaphore(int(os.environ.get('MAX_CONCURRENT_VERIFICATIONS', '2')))
 
 UUID_RE = re.compile(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
 
@@ -117,6 +123,19 @@ def normalize_timezone(tz):
     return tz if tz in ALLOWED_TIMEZONES else DEFAULT_TIMEZONE
 
 
+def extract_reason(output_text):
+    """Pull the first human-readable 'verificationResultDetailedMessage' from the
+    tool output (the BMF tools put a plain-language summary there for both pass
+    and fail). Returns '' if none is found."""
+    m = re.search(r'"verificationResultDetailedMessage"\s*:\s*("(?:[^"\\]|\\.)*")', output_text)
+    if not m:
+        return ''
+    try:
+        return json.loads(m.group(1))
+    except ValueError:
+        return ''
+
+
 def determine_verdict(output_text, exit_code):
     """Derive the actual RKSV pass/fail verdict from the Java tool output.
 
@@ -143,7 +162,8 @@ def run_verification(jar_path, input_path, crypto_path, job_id, job_dir, output_
            '-i', input_path, '-c', crypto_path, '-o', output_dir]
     logger.info(f"Running: {' '.join(cmd)}")
 
-    result = subprocess.run(cmd, cwd=job_dir, capture_output=True, text=True, timeout=300)
+    with VERIFICATION_SEMAPHORE:
+        result = subprocess.run(cmd, cwd=job_dir, capture_output=True, text=True, timeout=300)
     output_text = result.stdout or ""
     if result.stderr:
         output_text += '\n[STDERR]\n' + result.stderr
@@ -156,6 +176,7 @@ def run_verification(jar_path, input_path, crypto_path, job_id, job_dir, output_
 
     lines = output_text.splitlines()
     verdict = determine_verdict(output_text, result.returncode)
+    reason = extract_reason(output_text)
     logger.info(f"Verdict: {verdict}")
     meta = {
         'jobId': job_id,
@@ -164,6 +185,7 @@ def run_verification(jar_path, input_path, crypto_path, job_id, job_dir, output_
         'inputFile': input_filename,
         'exitCode': result.returncode,
         'verdict': verdict,
+        'reason': reason,
         'timezone': timezone,
         'lines': len(lines),
         'chars': len(output_text)
@@ -178,6 +200,7 @@ def run_verification(jar_path, input_path, crypto_path, job_id, job_dir, output_
         'exitCode': result.returncode,
         'success': result.returncode == 0,
         'verdict': verdict,
+        'reason': reason,
         'timezone': timezone,
         'lines': len(lines),
         'chars': len(output_text),
@@ -389,8 +412,9 @@ def internal_error(error):
     return jsonify({'error': 'Internal server error'}), 500
 
 if __name__ == '__main__':
+    from waitress import serve
     logger.info("=" * 60)
-    logger.info("Starting RKSV Prüftool")
+    logger.info("Starting RKSV Prüftool (waitress)")
     logger.info("=" * 60)
-    app.run(host='0.0.0.0', port=8080, debug=False)
+    serve(app, host='0.0.0.0', port=8080, threads=8)
 

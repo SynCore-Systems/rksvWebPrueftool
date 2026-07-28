@@ -36,6 +36,10 @@
         .result.warn { background: #fff3cd; border: 1px solid #ffeeba; }
         .result h3 { margin-bottom: 15px; }
         .result-stats { margin-bottom: 15px; font-size: 14px; color: #666; }
+        .reason { margin-bottom: 15px; padding: 12px 15px; border-radius: 4px; font-size: 14px; line-height: 1.5; background: rgba(0,0,0,0.03); border-left: 4px solid #888; }
+        .reason.reason-fail { border-left-color: #dc3545; }
+        .reason.reason-pass { border-left-color: #28a745; }
+        .reason .tz-hint { display: block; margin-top: 8px; font-weight: bold; color: #8a6d3b; }
         .output { background: white; padding: 15px; border-radius: 4px; font-family: monospace; font-size: 12px; max-height: 400px; overflow-y: auto; white-space: pre-wrap; word-wrap: break-word; border: 1px solid #ddd; }
         .result-actions { margin-top: 15px; display: flex; gap: 10px; flex-wrap: wrap; }
         .btn { display: inline-flex; padding: 10px 15px; border-radius: 6px; font-weight: bold; text-decoration: none; font-size: 14px; align-items: center; gap: 8px; }
@@ -387,6 +391,20 @@
             document.getElementById('qr-crypto-file-name').textContent = this.files[0]?.name || '';
         });
 
+        // Remember the chosen timezone across page loads and keep both tabs in sync.
+        (function() {
+            const TZ_KEY = 'rksv-tz';
+            const selects = ['dep-timezone', 'qr-timezone'].map(id => document.getElementById(id)).filter(Boolean);
+            const saved = localStorage.getItem(TZ_KEY);
+            selects.forEach(el => {
+                if (saved && [...el.options].some(o => o.value === saved)) el.value = saved;
+                el.addEventListener('change', () => {
+                    localStorage.setItem(TZ_KEY, el.value);
+                    selects.forEach(other => { if (other !== el) other.value = el.value; });
+                });
+            });
+        })();
+
         async function submitDep(e) {
             e.preventDefault();
             const form = new FormData();
@@ -495,7 +513,17 @@
                 html += 'Zeichen: ' + data.chars;
                 if (data.timezone) { html += ' | Zeitzone: ' + escapeHtml(data.timezone); }
                 html += '</div>';
-                
+
+                if (data.reason) {
+                    const reasonCls = status === 'pass' ? 'reason-pass' : (status === 'fail' ? 'reason-fail' : '');
+                    let reasonHtml = escapeHtml(data.reason);
+                    // Future-dated receipt → the failure is usually a timezone mismatch.
+                    if (status === 'fail' && /zukunft|zukünftig|future/i.test((data.preview || '') + ' ' + data.reason)) {
+                        reasonHtml += '<span class="tz-hint">Hinweis: Der Beleg wirkt in der Zukunft erstellt — prüfen Sie die gewählte Zeitzone.</span>';
+                    }
+                    html += '<div class="reason ' + reasonCls + '">' + reasonHtml + '</div>';
+                }
+
                 html += '<div class="output">' + escapeHtml(data.preview) + '</div>';
                 
                 if (data.lines > 100) {
