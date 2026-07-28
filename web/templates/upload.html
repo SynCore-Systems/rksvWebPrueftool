@@ -23,8 +23,8 @@
         .file-label { display: block; padding: 15px; background: #f9f9f9; border: 2px dashed #ccc; border-radius: 6px; text-align: center; cursor: pointer; }
         .file-label:hover { background: #f0f0f0; border-color: #0066cc; }
         .file-name { margin-top: 8px; font-size: 13px; color: #666; }
-        input[type=text], textarea { width: 100%; padding: 10px; border: 1px solid #ccc; border-radius: 4px; font-family: Arial, sans-serif; font-size: 14px; }
-        input[type=text]:focus, textarea:focus { outline: none; border-color: #0066cc; box-shadow: 0 0 5px rgba(0, 102, 204, 0.3); }
+        input[type=text], textarea, select { width: 100%; padding: 10px; border: 1px solid #ccc; border-radius: 4px; font-family: Arial, sans-serif; font-size: 14px; background: white; }
+        input[type=text]:focus, textarea:focus, select:focus { outline: none; border-color: #0066cc; box-shadow: 0 0 5px rgba(0, 102, 204, 0.3); }
         textarea { resize: vertical; min-height: 80px; font-family: monospace; }
         button[type=submit], .btn { padding: 12px; background: #0066cc; color: white; border: none; border-radius: 6px; font-size: 16px; font-weight: bold; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; }
         button[type=submit]:hover, .btn:hover { background: #0052a3; }
@@ -130,6 +130,22 @@
                     </div>
                 </div>
 
+                <div class="form-group">
+                    <label>Zeitzone der Belegerstellung</label>
+                    <select id="dep-timezone" name="timezone">
+                        <option value="Europe/Vienna" selected>Europe/Vienna (Österreich)</option>
+                        <option value="Europe/Berlin">Europe/Berlin</option>
+                        <option value="Europe/Zurich">Europe/Zurich</option>
+                        <option value="Europe/Bratislava">Europe/Bratislava</option>
+                        <option value="Europe/Budapest">Europe/Budapest</option>
+                        <option value="Europe/Prague">Europe/Prague</option>
+                        <option value="Europe/Rome">Europe/Rome</option>
+                        <option value="Europe/Ljubljana">Europe/Ljubljana</option>
+                        <option value="Europe/London">Europe/London</option>
+                        <option value="UTC">UTC</option>
+                    </select>
+                </div>
+
                 <button type="submit">Prüfen</button>
             </form>
 
@@ -195,6 +211,22 @@
                         <label>Signature Certificate or Public Key</label>
                         <textarea id="qr-cert" name="cert" placeholder="Base64 encoded certificate..."></textarea>
                     </div>
+                </div>
+
+                <div class="form-group">
+                    <label>Zeitzone der Belegerstellung</label>
+                    <select id="qr-timezone" name="timezone">
+                        <option value="Europe/Vienna" selected>Europe/Vienna (Österreich)</option>
+                        <option value="Europe/Berlin">Europe/Berlin</option>
+                        <option value="Europe/Zurich">Europe/Zurich</option>
+                        <option value="Europe/Bratislava">Europe/Bratislava</option>
+                        <option value="Europe/Budapest">Europe/Budapest</option>
+                        <option value="Europe/Prague">Europe/Prague</option>
+                        <option value="Europe/Rome">Europe/Rome</option>
+                        <option value="Europe/Ljubljana">Europe/Ljubljana</option>
+                        <option value="Europe/London">Europe/London</option>
+                        <option value="UTC">UTC</option>
+                    </select>
                 </div>
 
                 <button type="submit">Prüfen</button>
@@ -358,9 +390,10 @@
         async function submitDep(e) {
             e.preventDefault();
             const form = new FormData();
-            
+
             form.append('depFile', document.getElementById('dep-file').files[0]);
-            
+            form.append('timezone', document.getElementById('dep-timezone').value);
+
             const cryptoFile = document.getElementById('dep-crypto-file').files[0];
             if (cryptoFile) {
                 form.append('cryptoFile', cryptoFile);
@@ -460,6 +493,7 @@
                 html += 'Exit Code: ' + data.exitCode + ' | ';
                 html += 'Zeilen: ' + data.lines + ' | ';
                 html += 'Zeichen: ' + data.chars;
+                if (data.timezone) { html += ' | Zeitzone: ' + escapeHtml(data.timezone); }
                 html += '</div>';
                 
                 html += '<div class="output">' + escapeHtml(data.preview) + '</div>';

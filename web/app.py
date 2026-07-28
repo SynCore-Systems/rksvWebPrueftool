@@ -100,6 +100,23 @@ def save_crypto_material(crypto_path):
     return False
 
 
+DEFAULT_TIMEZONE = 'Europe/Vienna'
+ALLOWED_TIMEZONES = {
+    'Europe/Vienna', 'Europe/Berlin', 'Europe/Zurich', 'Europe/Bratislava',
+    'Europe/Budapest', 'Europe/Prague', 'Europe/Rome', 'Europe/Ljubljana',
+    'Europe/London', 'UTC',
+}
+
+
+def normalize_timezone(tz):
+    """Restrict the requested timezone to a known IANA id, else fall back to the
+    Austrian default. RKSV receipt timestamps are naive local time; the Java
+    validator interprets them in its JVM timezone, so this must match the zone
+    the receipts were created in (otherwise a receipt can look 'in the future'
+    and fail). An unknown value would make the JVM silently fall back to GMT."""
+    return tz if tz in ALLOWED_TIMEZONES else DEFAULT_TIMEZONE
+
+
 def determine_verdict(output_text, exit_code):
     """Derive the actual RKSV pass/fail verdict from the Java tool output.
 
@@ -121,8 +138,8 @@ def determine_verdict(output_text, exit_code):
     return 'pass'
 
 
-def run_verification(jar_path, input_path, crypto_path, job_id, job_dir, output_dir, job_type, input_filename):
-    cmd = ['java', '-Xmx2g', '-jar', jar_path, '-v', '-f',
+def run_verification(jar_path, input_path, crypto_path, job_id, job_dir, output_dir, job_type, input_filename, timezone=DEFAULT_TIMEZONE):
+    cmd = ['java', '-Xmx2g', f'-Duser.timezone={timezone}', '-jar', jar_path, '-v', '-f',
            '-i', input_path, '-c', crypto_path, '-o', output_dir]
     logger.info(f"Running: {' '.join(cmd)}")
 
@@ -147,6 +164,7 @@ def run_verification(jar_path, input_path, crypto_path, job_id, job_dir, output_
         'inputFile': input_filename,
         'exitCode': result.returncode,
         'verdict': verdict,
+        'timezone': timezone,
         'lines': len(lines),
         'chars': len(output_text)
     }
@@ -160,6 +178,7 @@ def run_verification(jar_path, input_path, crypto_path, job_id, job_dir, output_
         'exitCode': result.returncode,
         'success': result.returncode == 0,
         'verdict': verdict,
+        'timezone': timezone,
         'lines': len(lines),
         'chars': len(output_text),
         'preview': preview,
@@ -193,8 +212,9 @@ def verify_dep():
             shutil.rmtree(job_dir)
             return jsonify({'error': 'Missing crypto file or data'}), 400
 
+        timezone = normalize_timezone(request.form.get('timezone', DEFAULT_TIMEZONE))
         return run_verification(DEP_JAR, dep_path, crypto_path,
-                                job_id, job_dir, output_dir, 'dep', dep_file.filename)
+                                job_id, job_dir, output_dir, 'dep', dep_file.filename, timezone)
 
     except json.JSONDecodeError:
         return jsonify({'error': 'Invalid crypto JSON data'}), 400
@@ -236,8 +256,9 @@ def verify_receipts():
         if not os.path.exists(RECEIPTS_JAR):
             return jsonify({'error': 'Receipts verification JAR not found'}), 500
 
+        timezone = normalize_timezone(request.form.get('timezone', DEFAULT_TIMEZONE))
         return run_verification(RECEIPTS_JAR, qr_path, crypto_path,
-                                job_id, job_dir, output_dir, 'receipts', qr_filename)
+                                job_id, job_dir, output_dir, 'receipts', qr_filename, timezone)
 
     except json.JSONDecodeError:
         return jsonify({'error': 'Invalid crypto JSON data'}), 400
