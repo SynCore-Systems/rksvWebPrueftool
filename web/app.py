@@ -100,6 +100,27 @@ def save_crypto_material(crypto_path):
     return False
 
 
+def determine_verdict(output_text, exit_code):
+    """Derive the actual RKSV pass/fail verdict from the Java tool output.
+
+    The BMF JARs exit 0 even when a receipt/DEP fails verification, so the
+    exit code alone is not a verdict. Both JARs print per-check markers
+    ('... validation # N: PASS|FAIL') and structured '"verificationState"'
+    fields; any FAIL anywhere means the overall check failed.
+
+    Returns one of: 'pass', 'fail', 'error', 'unknown'.
+    """
+    if exit_code != 0:
+        return 'error'
+    results = re.findall(r'validation # \d+:\s*(PASS|FAIL)', output_text)
+    results += re.findall(r'"verificationState"\s*:\s*"(PASS|FAIL)"', output_text)
+    if not results:
+        return 'unknown'
+    if 'FAIL' in results:
+        return 'fail'
+    return 'pass'
+
+
 def run_verification(jar_path, input_path, crypto_path, job_id, job_dir, output_dir, job_type, input_filename):
     cmd = ['java', '-Xmx2g', '-jar', jar_path, '-v', '-f',
            '-i', input_path, '-c', crypto_path, '-o', output_dir]
@@ -117,12 +138,15 @@ def run_verification(jar_path, input_path, crypto_path, job_id, job_dir, output_
         f.write(output_text)
 
     lines = output_text.splitlines()
+    verdict = determine_verdict(output_text, result.returncode)
+    logger.info(f"Verdict: {verdict}")
     meta = {
         'jobId': job_id,
         'timestamp': datetime.now().isoformat(),
         'type': job_type,
         'inputFile': input_filename,
         'exitCode': result.returncode,
+        'verdict': verdict,
         'lines': len(lines),
         'chars': len(output_text)
     }
@@ -135,6 +159,7 @@ def run_verification(jar_path, input_path, crypto_path, job_id, job_dir, output_
         'jobId': job_id,
         'exitCode': result.returncode,
         'success': result.returncode == 0,
+        'verdict': verdict,
         'lines': len(lines),
         'chars': len(output_text),
         'preview': preview,
