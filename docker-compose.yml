@@ -5,14 +5,18 @@ services:
       dockerfile: Dockerfile
     container_name: rksv-web
     # Run as the host 'mf' user (uid/gid 1003) instead of root. Requires
-    # ./data to be writable by 1003 (one-time: sudo chown -R 1003:1003 ./data).
+    # ./data to be writable by 1003 (setup.sh does: chown -R 1003:1003 ./data).
     user: "1003:1003"
     security_opt:
       - "no-new-privileges:true"
     cap_drop:
       - ALL
+    # Loopback only by default: put a reverse proxy (TLS, access control) in
+    # front. Set RKSV_BIND=0.0.0.0 to expose the port directly.
     ports:
-      - "2780:8080"
+      - "${RKSV_BIND:-127.0.0.1}:2780:8080"
+    # Up to MAX_CONCURRENT_VERIFICATIONS JVMs with -Xmx2g each, plus Python.
+    mem_limit: 5g
     volumes:
       - ./web/app.py:/app/app.py
       - ./web/templates:/app/templates
@@ -23,6 +27,12 @@ services:
       - MAX_UPLOAD_SIZE=536870912
       - PYTHONUNBUFFERED=1
       - HOME=/tmp
+      - MAX_CONCURRENT_VERIFICATIONS=${MAX_CONCURRENT_VERIFICATIONS:-2}
+      # QUEUE_TIMEOUT + VERIFY_TIMEOUT must stay below the proxy timeout.
+      - QUEUE_TIMEOUT=${QUEUE_TIMEOUT:-60}
+      - VERIFY_TIMEOUT=${VERIFY_TIMEOUT:-230}
+      # Delete jobs older than N days; empty = keep forever.
+      - RETENTION_DAYS=${RETENTION_DAYS:-}
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:8080/health"]

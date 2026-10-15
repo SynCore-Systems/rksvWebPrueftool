@@ -17,6 +17,10 @@ echo ""
 
 echo "[2/7] Creating directories..."
 mkdir -p data tools
+# The container runs as uid/gid 1003 and must be able to write ./data.
+if [ "$(stat -c %u:%g data)" != "1003:1003" ]; then
+    if [ "$(id -u)" -eq 0 ]; then chown -R 1003:1003 data; else sudo chown -R 1003:1003 data; fi
+fi
 echo -e "${G}✓${NC}"
 echo ""
 
@@ -101,12 +105,22 @@ if [ $MISSING -gt 0 ]; then
 
     
 echo "Downloading Tools"
-wget --timeout=120 -q \
-	"https://github.com/BMF-RKSV-Technik/at-registrierkassen-mustercode/releases/download/V1.1.1/regkassen-verification-1.1.1.zip"
-unzip regkassen-verification-1.1.1.zip
-mv regkassen-verification-1.1.1/* tools/
-rmdir regkassen-verification-1.1.1
-rm regkassen-verification-1.1.1.zip
+TOOLS_ZIP="regkassen-verification-1.1.1.zip"
+TOOLS_SHA256="2c1d65b7b0024262e36ebbfba296c47773c68c7000a6f33c36f80b1215e414b6"
+if ! command -v unzip >/dev/null; then
+    echo -e "${R}ERROR: 'unzip' is not installed${NC}"
+    exit 1
+fi
+wget --timeout=120 -q -O "$TOOLS_ZIP" \
+	"https://github.com/BMF-RKSV-Technik/at-registrierkassen-mustercode/releases/download/V1.1.1/$TOOLS_ZIP"
+if ! echo "$TOOLS_SHA256  $TOOLS_ZIP" | sha256sum -c --quiet -; then
+    echo -e "${R}ERROR: checksum mismatch for $TOOLS_ZIP${NC}"
+    rm -f "$TOOLS_ZIP"
+    exit 1
+fi
+unzip -q -o "$TOOLS_ZIP"
+cp -r regkassen-verification-1.1.1/. tools/
+rm -rf regkassen-verification-1.1.1 "$TOOLS_ZIP"
 echo "Please run this script again"
 echo "If it fails again you need to manually download regkassen-verification-1.1.1.zip"
 echo "And unzip its content into the tools directory"

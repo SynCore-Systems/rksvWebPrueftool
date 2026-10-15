@@ -1,10 +1,13 @@
-FROM python:3.11-alpine
+FROM python:3.14-alpine
 WORKDIR /app
-RUN apk add --no-cache curl wget bash openjdk8-jre-base
+# The BMF verification JARs (V1.1.1) target Java 8 – keep that runtime.
+RUN apk add --no-cache openjdk8-jre-base tzdata
 RUN mkdir -p /opt/tools /data && chmod 755 /data
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
 COPY app.py .
-RUN pip install --no-cache-dir flask werkzeug waitress
+COPY templates templates
+COPY static static
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s CMD wget --quiet --tries=1 --spider http://localhost:8080/health || exit 1
 CMD ["python", "app.py"]
-

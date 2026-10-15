@@ -7,11 +7,14 @@
 
 ### Features
 - Hochladen und Validieren von **DEP-Export** JSON-Dateien
-- Hochladen oder Einfügen von **QR-Code**-Belegen zur Validierung
+- Hochladen oder Einfügen von **QR-Code**-Belegen zur Validierung (mehrere Codes, einer pro Zeile)
 - Bereitstellung von kryptografischem Material als JSON-Datei oder durch manuelle Formulareingabe
+- Eindeutiges Ergebnis (bestanden / fehlgeschlagen) inkl. der konkreten Fehlerursachen aus dem BMF-Prüfbericht
+- Wählbare Zeitzone der Belegerstellung (Standard `Europe/Vienna`)
 - Anzeige der Validierungsergebnisse mit paginierter Log-Ausgabe
 - Herunterladen vollständiger Prüfberichte als ZIP-Archive
-- Durchsuchen der Validierungshistorie mit Status pro Job
+- Durchsuchen der Validierungshistorie mit Status und Fehlerursache pro Job
+- Optionale automatische Löschung alter Jobs (`RETENTION_DAYS`)
 
 ### Screenshots
 <img width="1920" height="988" alt="DEP Export Validierung" src="https://github.com/user-attachments/assets/b7c44053-52b3-42ed-a0c4-15b63916f28e" />
@@ -23,7 +26,7 @@
 
 ### Installation
 ```bash
-git clone https://github.com/your-username/rksvWebPrueftool.git
+git clone https://github.com/SynCore-Systems/rksvWebPrueftool.git
 cd rksvWebPrueftool
 chmod +x setup.sh
 ./setup.sh
@@ -37,6 +40,8 @@ Beim ersten Lauf lädt das Setup-Skript die offiziellen BMF-Prüftools von den [
 
 Die Weboberfläche ist dann unter **http://localhost:2780** verfügbar.
 
+Der Port ist standardmäßig nur an `127.0.0.1` gebunden. Für den Zugriff im Netzwerk einen Reverse Proxy (TLS, Zugriffskontrolle) davorschalten, siehe [Betrieb & Sicherheit](#betrieb--sicherheit).
+
 ### Architektur
 ```
 Browser  ──▶  Flask (Python)  ──▶  Java JAR (BMF Validierung)
@@ -44,23 +49,44 @@ Browser  ──▶  Flask (Python)  ──▶  Java JAR (BMF Validierung)
                   ├── /api/verify/dep       POST  DEP-Export validieren
                   ├── /api/verify/receipts  POST  QR-Belege validieren
                   ├── /api/log/:id          GET   Prüfprotokoll herunterladen
+                  ├── /api/log/:id/page     GET   Prüfprotokoll seitenweise lesen
                   ├── /api/download/:id     GET   Ergebnisse-ZIP herunterladen
                   ├── /api/jobs             GET   Alle vergangenen Jobs auflisten
-                  └── /api/cleanup          POST  Alle gespeicherten Daten löschen
+                  └── /api/cleanup          POST  Alle gespeicherten Daten löschen (Header X-Requested-With: rksv)
 ```
 
 | Ebene              | Technologie                                  |
 |--------------------|----------------------------------------------|
 | Frontend           | HTML5, CSS3, vanilla JavaScript              |
-| Backend            | Python 3.11, Flask                           |
+| Backend            | Python 3.14, Flask, waitress                 |
 | Validierungsengine | Offizielle BMF Java JARs (OpenJDK 8)         |
 | Container          | Docker (Alpine Linux)                        |
 
 ### Konfiguration
-| Umgebungsvariable  | Standard       | Beschreibung                             |
-|--------------------|----------------|------------------------------------------|
-| `MAX_UPLOAD_SIZE`  | `536870912`    | Max Upload-Größe in Bytes (512 MB)       |
-| `PYTHONUNBUFFERED` | `1`            | Python-Ausgabepufferung deaktivieren     |
+| Umgebungsvariable              | Standard     | Beschreibung                                                        |
+|--------------------------------|--------------|---------------------------------------------------------------------|
+| `RKSV_BIND`                    | `127.0.0.1`  | Host-Adresse für Port 2780 (`0.0.0.0` = im Netzwerk erreichbar)     |
+| `MAX_UPLOAD_SIZE`              | `536870912`  | Max Upload-Größe in Bytes (512 MB)                                  |
+| `MAX_CONCURRENT_VERIFICATIONS` | `2`          | Gleichzeitige Prüfungen (je eine JVM mit `-Xmx2g`)                  |
+| `QUEUE_TIMEOUT`                | `60`         | Max. Wartezeit in Sekunden auf einen freien Prüfplatz, danach HTTP 503 |
+| `VERIFY_TIMEOUT`               | `230`        | Max. Laufzeit einer Prüfung in Sekunden, danach HTTP 504            |
+| `RETENTION_DAYS`               | *(leer)*     | Jobs älter als N Tage automatisch löschen; leer = nie löschen       |
+| `PYTHONUNBUFFERED`             | `1`          | Python-Ausgabepufferung deaktivieren                                |
+
+Die Variablen können in einer `.env`-Datei neben `docker-compose.yml` gesetzt werden. Danach `docker compose up -d` ausführen.
+
+### Betrieb & Sicherheit
+- Das Tool hat **keine eigene Anmeldung** und ist für den internen Einsatz gedacht. Gespeicherte Jobs enthalten das kryptografische Material inkl. AES-Schlüssel und sind für jeden mit Zugriff auf die Oberfläche abrufbar.
+- Daher ist Port 2780 standardmäßig nur lokal gebunden. Im Netzwerk einen Reverse Proxy mit TLS und ggf. Zugriffskontrolle davorschalten, z.B. Apache:
+  ```apache
+  ProxyPass        / http://127.0.0.1:2780/
+  ProxyPassReverse / http://127.0.0.1:2780/
+  ProxyPreserveHost On
+  ```
+- `QUEUE_TIMEOUT + VERIFY_TIMEOUT` muss kleiner als das Proxy-Timeout sein (Apache-Standard: 300 s).
+- Der Container läuft als uid/gid `1003` ohne Capabilities; `./data` muss für diese uid beschreibbar sein (`setup.sh` erledigt das).
+- Das Setup prüft die SHA-256-Prüfsumme des heruntergeladenen BMF-Archivs.
+- Die BMF-Prüfung ist zeitabhängig: Belege, deren Zeitstempel in der Zukunft liegt, schlagen fehl. Deshalb muss die gewählte Zeitzone der Zeitzone der Belegerstellung entsprechen.
 
 ### Credits
 Die eigentliche Validierung erfolgt durch die offiziellen BMF-RKSV-Technik-Bibliotheken:
@@ -87,11 +113,14 @@ A web-based interface for validating Austrian cash register data (DEP exports an
 
 ## Features
 - Upload and validate **DEP-Export** JSON files
-- Upload or paste **QR-Code** receipt strings for validation
+- Upload or paste **QR-Code** receipt strings for validation (several codes, one per line)
 - Provide cryptographic material as a JSON file or via manual form input
+- Clear verdict (pass / fail) including the specific failure causes from the BMF report
+- Selectable timezone of receipt creation (default `Europe/Vienna`)
 - View validation results with paginated log output
 - Download full verification reports as ZIP archives
-- Browse validation history with per-job status
+- Browse validation history with per-job status and failure cause
+- Optional automatic deletion of old jobs (`RETENTION_DAYS`)
 
 ## Screenshots
 <img width="1920" height="988" alt="DEP Export validation" src="https://github.com/user-attachments/assets/b7c44053-52b3-42ed-a0c4-15b63916f28e" />
@@ -103,7 +132,7 @@ A web-based interface for validating Austrian cash register data (DEP exports an
 
 ## Installation
 ```bash
-git clone https://github.com/your-username/rksvWebPrueftool.git
+git clone https://github.com/SynCore-Systems/rksvWebPrueftool.git
 cd rksvWebPrueftool
 chmod +x setup.sh
 ./setup.sh
@@ -117,6 +146,8 @@ On the first run, the setup script downloads the official BMF verification tools
 
 The web interface will be available at **http://localhost:2780**.
 
+By default the port is bound to `127.0.0.1` only. For network access, put a reverse proxy (TLS, access control) in front, see [Operation & security](#operation--security).
+
 ## Architecture
 ```
 Browser  ──▶  Flask (Python)  ──▶  Java JAR (BMF validation)
@@ -124,23 +155,44 @@ Browser  ──▶  Flask (Python)  ──▶  Java JAR (BMF validation)
                   ├── /api/verify/dep       POST  Validate DEP export
                   ├── /api/verify/receipts  POST  Validate QR receipts
                   ├── /api/log/:id          GET   Download verification log
+                  ├── /api/log/:id/page     GET   Read verification log page by page
                   ├── /api/download/:id     GET   Download results ZIP
                   ├── /api/jobs             GET   List all past jobs
-                  └── /api/cleanup          POST  Delete all stored data
+                  └── /api/cleanup          POST  Delete all stored data (header X-Requested-With: rksv)
 ```
 
 | Layer              | Technology                                  |
 |--------------------|---------------------------------------------|
 | Frontend           | HTML5, CSS3, vanilla JavaScript             |
-| Backend            | Python 3.11, Flask                          |
+| Backend            | Python 3.14, Flask, waitress                |
 | Validation engine  | Official BMF Java JARs (OpenJDK 8)          |
 | Container          | Docker (Alpine Linux)                       |
 
 ## Configuration
-| Environment variable | Default       | Description                  |
-|----------------------|---------------|------------------------------|
-| `MAX_UPLOAD_SIZE`    | `536870912`   | Max upload size in bytes (512 MB) |
-| `PYTHONUNBUFFERED`   | `1`           | Disable Python output buffering  |
+| Environment variable           | Default      | Description                                                    |
+|--------------------------------|--------------|----------------------------------------------------------------|
+| `RKSV_BIND`                    | `127.0.0.1`  | Host address for port 2780 (`0.0.0.0` = reachable on the network) |
+| `MAX_UPLOAD_SIZE`              | `536870912`  | Max upload size in bytes (512 MB)                              |
+| `MAX_CONCURRENT_VERIFICATIONS` | `2`          | Concurrent verifications (one JVM with `-Xmx2g` each)          |
+| `QUEUE_TIMEOUT`                | `60`         | Max seconds to wait for a free verification slot, then HTTP 503 |
+| `VERIFY_TIMEOUT`               | `230`        | Max runtime of one verification in seconds, then HTTP 504      |
+| `RETENTION_DAYS`               | *(empty)*    | Delete jobs older than N days; empty = never delete            |
+| `PYTHONUNBUFFERED`             | `1`          | Disable Python output buffering                                |
+
+Set the variables in a `.env` file next to `docker-compose.yml`, then run `docker compose up -d`.
+
+## Operation & security
+- The tool has **no login of its own** and is meant for internal use. Stored jobs contain the cryptographic material, including the AES key, and anyone with access to the UI can download them.
+- That is why port 2780 is bound to localhost by default. For network access, put a reverse proxy with TLS and, if needed, access control in front, e.g. Apache:
+  ```apache
+  ProxyPass        / http://127.0.0.1:2780/
+  ProxyPassReverse / http://127.0.0.1:2780/
+  ProxyPreserveHost On
+  ```
+- `QUEUE_TIMEOUT + VERIFY_TIMEOUT` must stay below the proxy timeout (Apache default: 300 s).
+- The container runs as uid/gid `1003` without capabilities; `./data` must be writable by that uid (`setup.sh` takes care of it).
+- Setup verifies the SHA-256 checksum of the downloaded BMF archive.
+- The BMF check depends on the current time: receipts whose timestamp lies in the future fail. So the selected timezone must match the timezone in which the receipts were created.
 
 ## Credits
 The actual validation is performed by the official BMF-RKSV-Technik libraries:

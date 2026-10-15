@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html>
+<html lang="de">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -29,6 +29,7 @@
         button[type=submit], .btn { padding: 12px; background: #0066cc; color: white; border: none; border-radius: 6px; font-size: 16px; font-weight: bold; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; }
         button[type=submit]:hover, .btn:hover { background: #0052a3; }
         button[type=submit] { width: 100%; }
+        button[type=submit]:disabled { background: #999; cursor: wait; }
         .result { margin-top: 30px; padding: 20px; background: #f8f9fa; border-radius: 6px; display: none; }
         .result.show { display: block; }
         .result.success { background: #d4edda; border: 1px solid #c3e6cb; }
@@ -39,6 +40,7 @@
         .reason { margin-bottom: 15px; padding: 12px 15px; border-radius: 4px; font-size: 14px; line-height: 1.5; background: rgba(0,0,0,0.03); border-left: 4px solid #888; }
         .reason.reason-fail { border-left-color: #dc3545; }
         .reason.reason-pass { border-left-color: #28a745; }
+        .reason ul { margin: 6px 0 0 20px; }
         .reason .tz-hint { display: block; margin-top: 8px; font-weight: bold; color: #8a6d3b; }
         .output { background: white; padding: 15px; border-radius: 4px; font-family: monospace; font-size: 12px; max-height: 400px; overflow-y: auto; white-space: pre-wrap; word-wrap: break-word; border: 1px solid #ddd; }
         .result-actions { margin-top: 15px; display: flex; gap: 10px; flex-wrap: wrap; }
@@ -60,6 +62,7 @@
         .history-list { list-style: none; }
         .history-item { padding: 15px; background: #f9f9f9; border: 1px solid #ddd; border-radius: 4px; margin-bottom: 10px; }
         .history-item-meta { font-size: 13px; color: #666; margin-bottom: 8px; }
+        .history-item-reason { font-size: 13px; color: #444; margin-bottom: 8px; }
         .history-item-actions { display: flex; gap: 10px; flex-wrap: wrap; }
         .cleanup-btn { background: #dc3545; color: white; }
         .cleanup-btn:hover { background: #c82333; }
@@ -90,7 +93,7 @@
                 <div class="form-group">
                     <label>DEP-Export JSON</label>
                     <div class="file-input-wrapper">
-                        <input type="file" id="dep-file" name="depFile" accept=".json" required>
+                        <input type="file" id="dep-file" name="depFile" accept=".json">
                         <label for="dep-file" class="file-label">
                             Datei auswählen
                             <div class="file-name" id="dep-file-name"></div>
@@ -177,7 +180,7 @@
                 <div class="crypto-divider">— oder QR-Code String eingeben —</div>
 
                 <div class="form-group">
-                    <label>QR-Code String</label>
+                    <label>QR-Code String(s) – ein Code pro Zeile</label>
                     <textarea id="qr-string" name="qrString" placeholder='z.B. _R1-AT1_011_9813_2025-08-11T14:01:42_0,00_0,00_0,00_0,00_0,00_F453uNVJGu4=_75C93251_iggM6oCdG50=_yAoU+sU0Iv7MMweUzbD2LI1d38jOJcBxvJZ8ipyYgsvfEdI3ONrurzV8tZEQgjAYX2/OP5aCznr2ebI4euB8Ww=='></textarea>
                 </div>
 
@@ -313,7 +316,7 @@
                 <p style="margin-top: 15px;"><strong>Validierungs-Engine:</strong></p>
                 <ul style="margin-left: 20px; margin-top: 8px;">
                     <li>Java-basierte BMF-Validierungsbibliotheken</li>
-                    <li>Ausführung: <code>java -Xmx2g -jar regkassen-verification-*.jar -v -f -i &lt;input&gt; -c &lt;crypto&gt; -o &lt;output&gt;</code></li>
+                    <li>Ausführung: <code>java -Xmx2g -Duser.timezone=&lt;zeitzone&gt; -jar regkassen-verification-*.jar -v -f -i &lt;input&gt; -c &lt;crypto&gt; -o &lt;output&gt;</code></li>
                 </ul>
             </div>
 
@@ -358,10 +361,10 @@
 
     </div>
     <script>
-        let currentJobId = null;
-        let currentLogPage = 0;
-        let totalLogLines = 0;
+        const PREVIEW_LINES = 100;
         const linesPerPage = 1000;
+        // Per result panel ('dep' / 'qr'): job whose log is shown and next line to load.
+        const logState = {};
         let downloadingZips = new Set();
 
         function switchTab(tab, el) {
@@ -395,21 +398,59 @@
         (function() {
             const TZ_KEY = 'rksv-tz';
             const selects = ['dep-timezone', 'qr-timezone'].map(id => document.getElementById(id)).filter(Boolean);
-            const saved = localStorage.getItem(TZ_KEY);
+            let saved = null;
+            try { saved = localStorage.getItem(TZ_KEY); } catch (e) {}
             selects.forEach(el => {
                 if (saved && [...el.options].some(o => o.value === saved)) el.value = saved;
                 el.addEventListener('change', () => {
-                    localStorage.setItem(TZ_KEY, el.value);
+                    try { localStorage.setItem(TZ_KEY, el.value); } catch (e) {}
                     selects.forEach(other => { if (other !== el) other.value = el.value; });
                 });
             });
         })();
 
+        // fetch() + JSON that never throws on non-JSON bodies (e.g. a proxy's
+        // HTML 502/504 page); returns {res, data} with data.error set on failure.
+        async function fetchJson(url, options) {
+            const res = await fetch(url, options);
+            let data;
+            try {
+                data = await res.json();
+            } catch (e) {
+                const hints = { 413: 'Datei zu groß', 502: 'Server nicht erreichbar', 503: 'Server ausgelastet', 504: 'Zeitüberschreitung' };
+                data = { error: 'HTTP ' + res.status + (hints[res.status] ? ' – ' + hints[res.status] : '') };
+            }
+            if (!res.ok && !data.error) data.error = 'HTTP ' + res.status;
+            return { res, data };
+        }
+
+        async function runVerification(type, url, form, submitBtn) {
+            const loading = document.getElementById(type + '-loading');
+            submitBtn.disabled = true;
+            loading.classList.add('show');
+            document.getElementById(type + '-result').classList.remove('show');
+
+            try {
+                const { res, data } = await fetchJson(url, { method: 'POST', body: form });
+                showResult(type, data, res.ok);
+            } catch (err) {
+                showResult(type, { error: err.message }, false);
+            } finally {
+                loading.classList.remove('show');
+                submitBtn.disabled = false;
+            }
+        }
+
         async function submitDep(e) {
             e.preventDefault();
-            const form = new FormData();
+            const depFile = document.getElementById('dep-file').files[0];
+            if (!depFile) {
+                alert('Bitte wählen Sie eine DEP-Export Datei aus');
+                return;
+            }
 
-            form.append('depFile', document.getElementById('dep-file').files[0]);
+            const form = new FormData();
+            form.append('depFile', depFile);
             form.append('timezone', document.getElementById('dep-timezone').value);
 
             const cryptoFile = document.getElementById('dep-crypto-file').files[0];
@@ -424,37 +465,14 @@
                     return;
                 }
             }
-            
-            document.getElementById('dep-loading').classList.add('show');
-            document.getElementById('dep-result').classList.remove('show');
-            
-            try {
-                const res = await fetch('/api/verify/dep', { method: 'POST', body: form });
-                const data = await res.json();
-                showResult('dep', data, res.ok);
-            } catch (err) {
-                showResult('dep', { error: err.message }, false);
-            } finally {
-                document.getElementById('dep-loading').classList.remove('show');
-            }
+
+            await runVerification('dep', '/api/verify/dep', form, e.submitter || e.target.querySelector('button[type=submit]'));
         }
 
         async function submitReceipts(e) {
             e.preventDefault();
-            const form = new FormData(e.target);
-            
-            document.getElementById('qr-loading').classList.add('show');
-            document.getElementById('qr-result').classList.remove('show');
-            
-            try {
-                const res = await fetch('/api/verify/receipts', { method: 'POST', body: form });
-                const data = await res.json();
-                showResult('qr', data, res.ok);
-            } catch (err) {
-                showResult('qr', { error: err.message }, false);
-            } finally {
-                document.getElementById('qr-loading').classList.remove('show');
-            }
+            await runVerification('qr', '/api/verify/receipts', new FormData(e.target),
+                                  e.submitter || e.target.querySelector('button[type=submit]'));
         }
 
         function buildCryptoJson(type) {
@@ -480,6 +498,11 @@
             };
         }
 
+        function reasonList(data) {
+            if (Array.isArray(data.reasons) && data.reasons.length) return data.reasons;
+            return data.reason ? [data.reason] : [];
+        }
+
         function showResult(type, data, ok) {
             const div = document.getElementById(type + '-result');
             div.classList.add('show');
@@ -503,9 +526,7 @@
             if (data.error) {
                 html += '<p>' + escapeHtml(data.error) + '</p>';
             } else if (ok) {
-                currentJobId = data.jobId;
-                totalLogLines = data.lines;
-                currentLogPage = 0;
+                logState[type] = { jobId: data.jobId, nextStart: PREVIEW_LINES };
                 
                 html += '<div class="result-stats">';
                 html += 'Exit Code: ' + data.exitCode + ' | ';
@@ -514,11 +535,14 @@
                 if (data.timezone) { html += ' | Zeitzone: ' + escapeHtml(data.timezone); }
                 html += '</div>';
 
-                if (data.reason) {
+                const reasons = reasonList(data);
+                if (reasons.length) {
                     const reasonCls = status === 'pass' ? 'reason-pass' : (status === 'fail' ? 'reason-fail' : '');
-                    let reasonHtml = escapeHtml(data.reason);
+                    let reasonHtml = reasons.length === 1
+                        ? escapeHtml(reasons[0])
+                        : 'Fehlerursachen:<ul>' + reasons.map(r => '<li>' + escapeHtml(r) + '</li>').join('') + '</ul>';
                     // Future-dated receipt → the failure is usually a timezone mismatch.
-                    if (status === 'fail' && /zukunft|zukünftig|future/i.test((data.preview || '') + ' ' + data.reason)) {
+                    if (status === 'fail' && /zukunft|zukünftig|future/i.test((data.preview || '') + ' ' + reasons.join(' '))) {
                         reasonHtml += '<span class="tz-hint">Hinweis: Der Beleg wirkt in der Zukunft erstellt — prüfen Sie die gewählte Zeitzone.</span>';
                     }
                     html += '<div class="reason ' + reasonCls + '">' + reasonHtml + '</div>';
@@ -526,10 +550,10 @@
 
                 html += '<div class="output">' + escapeHtml(data.preview) + '</div>';
                 
-                if (data.lines > 100) {
+                if (data.lines > PREVIEW_LINES) {
                     html += '<div class="pagination">';
-                    html += '<button onclick="loadNextPage()">Weitere laden</button>';
-                    html += '<div class="pagination-info">Zeige Zeilen 1-100 von ' + data.lines + '</div>';
+                    html += '<button onclick="loadNextPage(\'' + type + '\')">Weitere laden</button>';
+                    html += '<div class="pagination-info">Zeige Zeilen 1-' + PREVIEW_LINES + ' von ' + data.lines + '</div>';
                     html += '</div>';
                 }
                 
@@ -562,36 +586,36 @@
             }, 5000);
         }
 
-        async function loadNextPage() {
-            if (!currentJobId) return;
-            
-            const start = currentLogPage * linesPerPage;
-            const url = `/api/log/${currentJobId}/page?start=${start}&limit=${linesPerPage}`;
+        async function loadNextPage(type) {
+            const state = logState[type];
+            if (!state) return;
+
+            const resultDiv = document.getElementById(type + '-result');
+            const url = `/api/log/${state.jobId}/page?start=${state.nextStart}&limit=${linesPerPage}`;
             
             try {
-                const res = await fetch(url);
-                const data = await res.json();
+                const { data } = await fetchJson(url);
                 
                 if (data.error) {
                     alert('Fehler: ' + data.error);
                     return;
                 }
                 
-                const outputDiv = document.querySelector('.output');
+                const outputDiv = resultDiv.querySelector('.output');
                 if (outputDiv) {
                     outputDiv.textContent += '\n\n--- Zeilen ' + (data.start + 1) + '-' + data.end + ' ---\n\n';
                     outputDiv.textContent += data.chunk;
                     outputDiv.scrollTop = outputDiv.scrollHeight;
                 }
                 
-                currentLogPage++;
+                state.nextStart = data.end;
                 
-                const paginationDiv = document.querySelector('.pagination');
+                const paginationDiv = resultDiv.querySelector('.pagination');
                 if (paginationDiv) {
                     if (data.end >= data.total) {
                         paginationDiv.innerHTML = '<div class="pagination-info">Alle ' + data.total + ' Zeilen geladen</div>';
                     } else {
-                        paginationDiv.innerHTML = '<button onclick="loadNextPage()">Weitere laden</button><div class="pagination-info">Zeige Zeilen 1-' + data.end + ' von ' + data.total + '</div>';
+                        paginationDiv.innerHTML = '<button onclick="loadNextPage(\'' + type + '\')">Weitere laden</button><div class="pagination-info">Zeige Zeilen 1-' + data.end + ' von ' + data.total + '</div>';
                     }
                 }
             } catch (err) {
@@ -599,10 +623,21 @@
             }
         }
 
+        // Timestamps without an offset were written in container time (UTC).
+        function parseTimestamp(ts) {
+            if (!ts) return null;
+            const hasOffset = /([zZ]|[+-]\d{2}:?\d{2})$/.test(ts);
+            const d = new Date(hasOffset ? ts : ts + 'Z');
+            return isNaN(d) ? null : d;
+        }
+
         async function loadHistory() {
             try {
-                const res = await fetch('/api/jobs');
-                const data = await res.json();
+                const { data } = await fetchJson('/api/jobs');
+                if (data.error) {
+                    alert('Fehler beim Laden: ' + data.error);
+                    return;
+                }
 
                 const list = document.getElementById('history-list');
                 list.innerHTML = '';
@@ -613,31 +648,39 @@
                 }
 
                 data.jobs.forEach(job => {
-                    const dateStr = new Date(job.timestamp).toLocaleString('de-DE');
+                    const date = parseTimestamp(job.timestamp);
+                    const dateStr = date ? date.toLocaleString('de-AT') : '–';
                     const fileName = escapeHtml(job.inputFile || job.depFile || job.qrFile || '');
-                    // Fall back for older jobs saved before 'verdict' existed.
                     const verdict = job.verdict || (job.exitCode === 0 ? 'unknown' : 'error');
                     const statusStr = {
                         pass: '✓ Bestanden',
                         fail: '✗ Fehlgeschlagen',
                         error: '✗ Fehler',
-                        unknown: '✓ Abgeschlossen'
-                    }[verdict] || '✓ Abgeschlossen';
+                        unknown: '⚠ Unklar'
+                    }[verdict] || '⚠ Unklar';
                     const borderColor = {
                         pass: '#28a745', fail: '#dc3545', error: '#dc3545', unknown: '#ffc107'
                     }[verdict] || '#ddd';
                     const safeId = escapeHtml(job.jobId);
+                    const typeStr = escapeHtml(String(job.type || '?').toUpperCase());
+                    const linesStr = Number.isFinite(job.lines) ? ' | ' + job.lines + ' Zeilen' : '';
+                    const tzStr = job.timezone ? ' | ' + escapeHtml(job.timezone) : '';
+                    const reasons = reasonList(job);
+                    const reasonHtml = (verdict === 'fail' || verdict === 'error') && reasons.length
+                        ? `<div class="history-item-reason">${escapeHtml(reasons[0])}${reasons.length > 1 ? ' (+' + (reasons.length - 1) + ' weitere)' : ''}</div>`
+                        : '';
 
                     const li = document.createElement('li');
                     li.className = 'history-item';
                     li.style.borderLeft = '4px solid ' + borderColor;
                     li.innerHTML = `
                         <div class="history-item-meta">
-                            <strong>${escapeHtml(dateStr)}</strong> | ${escapeHtml(job.type.toUpperCase())} | ${statusStr} | ${job.lines} Zeilen
+                            <strong>${escapeHtml(dateStr)}</strong> | ${typeStr} | ${statusStr}${linesStr}${tzStr}
                         </div>
                         <div style="font-size: 13px; color: #666; margin-bottom: 8px;">
                             ${fileName}
                         </div>
+                        ${reasonHtml}
                         <div class="history-item-actions">
                             <a href="/api/log/${safeId}" class="btn log-btn" style="padding: 6px 12px; font-size: 12px;">📄 Log</a>
                             <button class="btn download-btn" onclick="downloadZip('${safeId}', 'zip-icon-hist-${safeId}')" style="padding: 6px 12px; font-size: 12px;">
@@ -658,11 +701,13 @@
             }
             
             try {
-                const res = await fetch('/api/cleanup', { method: 'POST' });
-                const data = await res.json();
+                const { res, data } = await fetchJson('/api/cleanup', {
+                    method: 'POST',
+                    headers: { 'X-Requested-With': 'rksv' }
+                });
                 
                 if (res.ok) {
-                    alert('Alle Daten gelöscht');
+                    alert(data.message || 'Alle Daten gelöscht');
                     loadHistory();
                 } else {
                     alert('Fehler: ' + data.error);
@@ -674,7 +719,7 @@
 
         function escapeHtml(text) {
             const div = document.createElement('div');
-            div.textContent = text;
+            div.textContent = text == null ? '' : String(text);
             return div.innerHTML;
         }
     </script>
