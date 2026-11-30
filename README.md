@@ -69,7 +69,7 @@ Browser  ──▶  Flask (Python)  ──▶  Java JAR (BMF Validierung)
 | `MAX_UPLOAD_SIZE`              | `536870912`  | Max Upload-Größe in Bytes (512 MB)                                  |
 | `MAX_CONCURRENT_VERIFICATIONS` | `2`          | Gleichzeitige Prüfungen (je eine JVM mit `-Xmx2g`)                  |
 | `QUEUE_TIMEOUT`                | `60`         | Max. Wartezeit in Sekunden auf einen freien Prüfplatz, danach HTTP 503 |
-| `VERIFY_TIMEOUT`               | `230`        | Max. Laufzeit einer Prüfung in Sekunden, danach HTTP 504            |
+| `VERIFY_TIMEOUT`               | `1200`       | Max. Laufzeit einer Prüfung in Sekunden, danach HTTP 504            |
 | `RETENTION_DAYS`               | *(leer)*     | Jobs älter als N Tage automatisch löschen; leer = nie löschen       |
 | `PYTHONUNBUFFERED`             | `1`          | Python-Ausgabepufferung deaktivieren                                |
 
@@ -79,11 +79,13 @@ Die Variablen können in einer `.env`-Datei neben `docker-compose.yml` gesetzt w
 - Das Tool hat **keine eigene Anmeldung** und ist für den internen Einsatz gedacht. Gespeicherte Jobs enthalten das kryptografische Material inkl. AES-Schlüssel und sind für jeden mit Zugriff auf die Oberfläche abrufbar.
 - Daher ist Port 2780 standardmäßig nur lokal gebunden. Im Netzwerk einen Reverse Proxy mit TLS und ggf. Zugriffskontrolle davorschalten, z.B. Apache:
   ```apache
+  Timeout          1320
+  ProxyTimeout     1320
   ProxyPass        / http://127.0.0.1:2780/
   ProxyPassReverse / http://127.0.0.1:2780/
   ProxyPreserveHost On
   ```
-- `QUEUE_TIMEOUT + VERIFY_TIMEOUT` muss kleiner als das Proxy-Timeout sein (Apache-Standard: 300 s).
+- `QUEUE_TIMEOUT + VERIFY_TIMEOUT` muss kleiner als das Proxy-Timeout sein. Der Apache-Standard (300 s) reicht dafür nicht, daher im vHost `Timeout`/`ProxyTimeout` setzen (z.B. 1320 s = 60 + 1200 + Reserve).
 - Der Container läuft als uid/gid `1003` ohne Capabilities; `./data` muss für diese uid beschreibbar sein (`setup.sh` erledigt das).
 - Das Setup prüft die SHA-256-Prüfsumme des heruntergeladenen BMF-Archivs.
 - Die BMF-Prüfung ist zeitabhängig: Belege, deren Zeitstempel in der Zukunft liegt, schlagen fehl. Deshalb muss die gewählte Zeitzone der Zeitzone der Belegerstellung entsprechen.
@@ -175,7 +177,7 @@ Browser  ──▶  Flask (Python)  ──▶  Java JAR (BMF validation)
 | `MAX_UPLOAD_SIZE`              | `536870912`  | Max upload size in bytes (512 MB)                              |
 | `MAX_CONCURRENT_VERIFICATIONS` | `2`          | Concurrent verifications (one JVM with `-Xmx2g` each)          |
 | `QUEUE_TIMEOUT`                | `60`         | Max seconds to wait for a free verification slot, then HTTP 503 |
-| `VERIFY_TIMEOUT`               | `230`        | Max runtime of one verification in seconds, then HTTP 504      |
+| `VERIFY_TIMEOUT`               | `1200`       | Max runtime of one verification in seconds, then HTTP 504      |
 | `RETENTION_DAYS`               | *(empty)*    | Delete jobs older than N days; empty = never delete            |
 | `PYTHONUNBUFFERED`             | `1`          | Disable Python output buffering                                |
 
@@ -185,11 +187,13 @@ Set the variables in a `.env` file next to `docker-compose.yml`, then run `docke
 - The tool has **no login of its own** and is meant for internal use. Stored jobs contain the cryptographic material, including the AES key, and anyone with access to the UI can download them.
 - That is why port 2780 is bound to localhost by default. For network access, put a reverse proxy with TLS and, if needed, access control in front, e.g. Apache:
   ```apache
+  Timeout          1320
+  ProxyTimeout     1320
   ProxyPass        / http://127.0.0.1:2780/
   ProxyPassReverse / http://127.0.0.1:2780/
   ProxyPreserveHost On
   ```
-- `QUEUE_TIMEOUT + VERIFY_TIMEOUT` must stay below the proxy timeout (Apache default: 300 s).
+- `QUEUE_TIMEOUT + VERIFY_TIMEOUT` must stay below the proxy timeout. The Apache default (300 s) is too low for that, so set `Timeout`/`ProxyTimeout` in the vhost (e.g. 1320 s = 60 + 1200 + margin).
 - The container runs as uid/gid `1003` without capabilities; `./data` must be writable by that uid (`setup.sh` takes care of it).
 - Setup verifies the SHA-256 checksum of the downloaded BMF archive.
 - The BMF check depends on the current time: receipts whose timestamp lies in the future fail. So the selected timezone must match the timezone in which the receipts were created.

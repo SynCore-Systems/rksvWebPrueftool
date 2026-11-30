@@ -28,9 +28,10 @@ services:
       - PYTHONUNBUFFERED=1
       - HOME=/tmp
       - MAX_CONCURRENT_VERIFICATIONS=${MAX_CONCURRENT_VERIFICATIONS:-2}
-      # QUEUE_TIMEOUT + VERIFY_TIMEOUT must stay below the proxy timeout.
+      # QUEUE_TIMEOUT + VERIFY_TIMEOUT must stay below the proxy timeout
+      # (Apache default 300s is too low: set Timeout/ProxyTimeout, e.g. 1320).
       - QUEUE_TIMEOUT=${QUEUE_TIMEOUT:-60}
-      - VERIFY_TIMEOUT=${VERIFY_TIMEOUT:-230}
+      - VERIFY_TIMEOUT=${VERIFY_TIMEOUT:-1200}
       # Delete jobs older than N days; empty = keep forever.
       - RETENTION_DAYS=${RETENTION_DAYS:-}
     restart: unless-stopped

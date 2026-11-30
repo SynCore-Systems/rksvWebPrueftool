@@ -35,10 +35,11 @@ TOOLS_FOLDER = '/opt/tools'
 # only the subprocess call below is guarded (not the whole request).
 VERIFICATION_SEMAPHORE = threading.Semaphore(int(os.environ.get('MAX_CONCURRENT_VERIFICATIONS', '2')))
 
-# Queue wait + Java run must stay below the reverse proxy timeout (Apache
-# default 300s), otherwise the proxy answers with an HTML 504 first.
+# Queue wait + Java run must stay below the reverse proxy timeout, otherwise
+# the proxy answers with an HTML 504 first. Apache's default (300s) is too low
+# for these values: set Timeout/ProxyTimeout in the vhost (e.g. 1320s).
 QUEUE_TIMEOUT = int(os.environ.get('QUEUE_TIMEOUT', '60'))
-VERIFY_TIMEOUT = int(os.environ.get('VERIFY_TIMEOUT', '230'))
+VERIFY_TIMEOUT = int(os.environ.get('VERIFY_TIMEOUT', '1200'))
 
 # Opt-in: delete jobs older than N days (unset/empty = keep forever).
 RETENTION_DAYS = float(os.environ.get('RETENTION_DAYS') or 0) or None
