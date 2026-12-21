@@ -1,4 +1,4 @@
-FROM python:3.14-alpine
+FROM python:3.15-alpine
 WORKDIR /app
 # The BMF verification JARs (V1.1.1) target Java 8 – keep that runtime.
 # apk upgrade: pull distro fixes the base image does not have yet (e.g. zlib 1.4, 2026-11-16).
